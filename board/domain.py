@@ -90,19 +90,22 @@ def audit(s, role, target, before, after, note):
 
 def notify(s, recipient, assignment, event, key=None):
     key = key or uid("INT")
-    if not any(m["key"] == key for m in s["messages"]):
-        s["messages"].insert(
-            0,
-            dict(
-                id=uid("MSG"),
-                key=key,
-                recipient=recipient,
-                record=assignment,
-                subject=event,
-                status="Preview",
-                time=timestamp(s),
-            ),
-        )
+    existing = next((m for m in s["messages"] if m["key"] == key), None)
+    if existing:
+        return existing["id"], False
+    s["messages"].insert(
+        0,
+        dict(
+            id=uid("MSG"),
+            key=key,
+            recipient=recipient,
+            record=assignment,
+            subject=event,
+            status="Preview",
+            time=timestamp(s),
+        ),
+    )
+    return s["messages"][0]["id"], True
 
 
 def workday(start, offset, config):
@@ -666,6 +669,15 @@ def issue(s, d, role):
     return r["id"]
 
 
+def reminder_key(s, a):
+    return f'{a["id"]}:{a["due"]}:{len(a["revisions"])}:{s["config"]["asOf"]}'
+
+
+def queue_contributor_reminder(s, a):
+    key = reminder_key(s, a) + ":remind"
+    return notify(s, a["owner"], a["id"], "Contribution reminder", key)
+
+
 def reminders(s):
     now = date.fromisoformat(s["config"]["asOf"])
     for a in s["assignments"]:
@@ -674,16 +686,21 @@ def reminders(s):
         days = (now - date.fromisoformat(a["due"])).days
         if days < -s["config"]["remindBefore"]:
             continue
-        stem = (
-            a["id"] + ":" + a["due"] + ":" + str(len(a["revisions"])) + ":" + str(now)
-        )
-        notify(s, a["owner"], a["id"], "Contribution reminder", stem + ":remind")
+        queue_contributor_reminder(s, a)
         if days >= s["config"]["escalateAfter"]:
-            notify(s, "manager", a["id"], "Overdue contribution", stem + ":escalate")
+            notify(s, "manager", a["id"], "Overdue contribution", reminder_key(s, a) + ":escalate")
 
 
 def apply(s, role, action, d):
     check(role in ROLES, "Choose a valid demo role.")
+    if action == "follow_up":
+        check(role == "manager", "Only M&E can request this follow-up.")
+        a = find(s["assignments"], d["id"])
+        check(a["status"] in ("Requested", "Returned"), "The contributor has already responded.")
+        message_id, created = queue_contributor_reminder(s, a)
+        if created:
+            audit(s, role, a["id"], a["status"], a["status"], "Targeted follow-up queued for the assigned contributor.")
+        return message_id
     if action == "issue":
         check(
             role == "manager" or role in DEPARTMENTS[:-1],

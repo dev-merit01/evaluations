@@ -285,6 +285,20 @@ function assigned(a) {
     overdue(a) ? "amber" : "",
   );
 }
+function followupRow(a) {
+  const key = [a.id, a.due, a.revisions.length, S.config.asOf, "remind"].join(
+    ":",
+  );
+  const previous = S.messages.find((m) => m.key === key);
+  return (
+    '<div class="followup-row">' +
+    assigned(a) +
+    (previous
+      ? btn("View reminder", "message", previous.id, "small", "mail")
+      : btn("Follow up", "followup", a.id, "small", "send")) +
+    "</div>"
+  );
+}
 function reviewRow(a) {
   let r = by(S.requests, a.request);
   return row(
@@ -340,7 +354,9 @@ function snapshot(c, per) {
       )?.payload;
 }
 function overview() {
-  let late = S.assignments.filter(overdue),
+  let late = S.assignments
+      .filter(overdue)
+      .sort((a, b) => a.due.localeCompare(b.due)),
     waiting = S.assignments.filter((a) => a.status === "Submitted"),
     open = S.matters.filter((m) => m.status !== "Closed"),
     packs = S.packs.filter((p) => p.status === "Published");
@@ -413,8 +429,10 @@ function overview() {
     '<div class="twocol stretch">' +
     panel(
       "Overdue requests",
-      late.slice(0, 3).map(assigned).join("") ||
-        empty("All outstanding requests are within deadline."),
+      late
+        .slice(0, 3)
+        .map((a) => (role === "manager" ? followupRow(a) : assigned(a)))
+        .join("") || empty("All outstanding requests are within deadline."),
       btn("View all", "metric", "requests|Overdue", "linkbtn"),
     ) +
     panel(
@@ -478,7 +496,11 @@ function listBody() {
     return (
       list
         .map((a) =>
-          evid && a.status === "Submitted" ? reviewRow(a) : assigned(a),
+          evid && a.status === "Submitted"
+            ? reviewRow(a)
+            : role === "manager" && overdue(a)
+              ? followupRow(a)
+              : assigned(a),
         )
         .join("") || empty(emptyMsg)
     );
@@ -596,7 +618,15 @@ function listing() {
     requests: [
       contributor() ? "My assignments" : "Contribution requests",
       "Each assignment has its own owner, deadline and review history.",
-      ["All", "Overdue", "Requested", "Submitted", "Returned", "Verified"],
+      [
+        "All",
+        "Overdue",
+        "Requested",
+        "Submitted",
+        "Returned",
+        "Verified",
+        "Waived",
+      ],
       role === "manager"
         ? btn("Request update", "newRequest", "", "primary", "plus")
         : "",
@@ -886,51 +916,242 @@ function render() {
     "</div></main></div>";
 }
 function briefing() {
-  const late = S.assignments.filter(overdue),
-    pending = S.assignments.filter((a) => a.status === "Submitted"),
-    ready = S.matters.filter((m) => m.status === "Verified");
+  if (contributor()) return;
+  const late = S.assignments
+    .filter(overdue)
+    .sort((a, b) => a.due.localeCompare(b.due));
+  const pending = S.assignments.filter((a) => a.status === "Submitted");
+  const open = S.matters.filter((m) => m.status !== "Closed");
+  const ready = open.filter((m) => m.status === "Verified");
+  const decisions = [
+    [late.length, "Overdue contribution", "Department follow-up", "clock"],
+    [pending.length, "Evidence submission", "M&E assessment", "evidence"],
+    [ready.length, "Verified board matter", "Closure decision", "matter"],
+  ]
+    .map(
+      ([n, label, action, ic]) =>
+        '<div class="brief-stat">' +
+        icon(ic, 23) +
+        "<b>" +
+        n +
+        "</b><strong>" +
+        esc(n === 1 ? label : label + "s") +
+        "</strong><small>" +
+        esc(action) +
+        "</small></div>",
+    )
+    .join("");
+  const priority = late.length
+    ? row(
+        by(S.requests, late[0].request).title,
+        name(late[0].owner) + " · due " + dateFmt(late[0].due),
+        tag(daysLate(late[0]) + " days overdue", "amber"),
+        "assignment",
+        late[0].id,
+        "clock",
+      )
+    : empty("All requests are within deadline.");
+  const outcomes = open.length
+    ? open.map(matterRow).join("")
+    : empty("All board matters have closure decisions.");
+  const cards = ["CEO", "Chair"]
+    .map((c) => {
+      const pack = published(c),
+        p = pack.payload;
+      return (
+        '<article class="brief-score"><div class="scoreline"><h3>' +
+        esc(c === "Chair" ? "Board Chair" : "CEO") +
+        "</h3>" +
+        tag(pack.period) +
+        '</div><p class="brief-number">' +
+        esc(p.score ?? "—") +
+        ' <small>/ 6</small></p><div class="coverage"><i style="width:' +
+        Number(p.coverage) +
+        '%"></i></div><div class="scoreline"><strong>' +
+        esc(p.coverage) +
+        "% measured</strong><small>" +
+        esc(100 - p.coverage) +
+        "% unmeasured</small></div></article>"
+      );
+    })
+    .join("");
+  const slides = [
+    [
+      "Decisions to take",
+      '<div class="brief-stats">' +
+        decisions +
+        "</div><h3>Oldest outstanding request</h3>" +
+        priority +
+        "<h3>Open board matters</h3>" +
+        outcomes,
+    ],
+    [
+      "Performance and coverage",
+      '<p class="lead">Read each published score alongside the share of its contract weight supported by a measured result.</p><div class="brief-cards">' +
+        cards +
+        '</div><div class="brief-note">' +
+        icon("info") +
+        "<span>Scores use measured weights. A gap in coverage remains open for management review.</span></div>",
+    ],
+    [
+      "Workload scenario",
+      '<p class="lead">Estimate the time a team could release if scheduled reminders replaced manual follow-ups.</p><div class="formgrid">' +
+        inp("chases", "Follow-ups per reporting cycle", "number", 40) +
+        inp("minutes", "Minutes per follow-up", "number", 6) +
+        '</div><div class="brief-estimate" id="saving" aria-live="polite"></div><p class="sub">Illustrative assumptions. Measure actual chasing time before and after the pilot.</p>',
+    ],
+  ];
+  const content = slides
+    .map(
+      ([title, body], i) =>
+        '<section class="brief-slide" data-slide="' +
+        i +
+        '"><div class="brief-eyebrow">Fictional board briefing · ' +
+        esc(dateFmt(S.config.asOf)) +
+        '</div><h3 class="slide-title">' +
+        title +
+        "</h3>" +
+        body +
+        "</section>",
+    )
+    .join("");
   dialog(
     "Management briefing",
-    '<div class="tokens">' +
-      tag("Fictional scenario", "green") +
-      tag(dateFmt(S.config.asOf)) +
-      '</div><div class="detailbox"><strong>Decisions needed</strong><p>' +
-      late.length +
-      " overdue contributions need follow-up. " +
-      pending.length +
-      " submissions await assessment. " +
-      ready.length +
-      " verified board matters can go to the designated closer.</p></div>" +
-      ["CEO", "Chair"]
-        .map((c) => {
-          const p = published(c);
-          return kv(
-            c === "Chair" ? "Board Chair scorecard" : "CEO scorecard",
-            p.payload.score + " / 6 · " + p.payload.coverage + "% measured",
-          );
-        })
+    '<div class="brief-tabs" aria-label="Briefing sections">' +
+      slides
+        .map(([t], i) => btn(t, "briefSlide", String(i), "small"))
         .join("") +
-      '<h3 class="sectiongap">Workload scenario</h3><p class="sub">Illustrative time released per reporting cycle. Change the assumptions during the presentation.</p><div class="formgrid">' +
-      inp("chases", "Manual follow-ups per cycle", "number", 40) +
-      inp("minutes", "Minutes per follow-up", "number", 6) +
-      '</div><div class="detailbox" id="saving"></div><p class="sub">This scenario assumes each listed manual follow-up is replaced. Measure actual time before and after a ZBC pilot.</p><div class="dialogfoot">' +
-      btn("Print briefing", "print", "", "", "file") +
-      "</div>",
-    "Board presentation",
-    { kind: "brief" },
+      "</div>" +
+      content +
+      '<div class="brief-footer"><span id="brief-position" class="sub"></span><div class="actions">' +
+      btn("Previous", "briefBack", "", "small") +
+      btn("Next", "briefNext", "", "small primary") +
+      btn("Print all", "print", "", "small", "file") +
+      "</div></div>",
+    "Presentation mode",
+    { kind: "brief", slide: 0 },
   );
+  document.querySelector(".dialog").classList.add("board-deck");
+  setBriefSlide(0);
   savings();
 }
+function setBriefSlide(index) {
+  if (modalContext?.kind !== "brief") return;
+  const slides = [...document.querySelectorAll(".brief-slide")];
+  const next = Math.max(0, Math.min(slides.length - 1, index));
+  const focused = document.activeElement;
+  modalContext.slide = next;
+  slides.forEach((node, i) => (node.hidden = i !== next));
+  document
+    .querySelectorAll('[data-act="briefSlide"]')
+    .forEach((button, i) =>
+      button.setAttribute("aria-pressed", String(i === next)),
+    );
+  document.querySelector('[data-act="briefBack"]').disabled = next === 0;
+  document.querySelector('[data-act="briefNext"]').disabled =
+    next === slides.length - 1;
+  if (focused?.disabled || focused?.closest(".brief-slide[hidden]"))
+    document.querySelector('[data-act="briefSlide"][aria-pressed="true"]').focus();
+  $("brief-position").textContent =
+    "Section " + (next + 1) + " of " + slides.length;
+}
 function savings() {
-  const vals = ["chases", "minutes"].map((k) =>
-    Math.max(
-      0,
-      Number(document.querySelector('[name="' + k + '"]').value) || 0,
-    ),
+  const values = ["chases", "minutes"].map(
+    (k) => document.querySelector('[name="' + k + '"]').valueAsNumber,
   );
-  $("saving").textContent =
-    ((vals[0] * vals[1]) / 60).toFixed(1) +
-    " hours per cycle · scenario estimate";
+  const valid = values.every((v) => Number.isFinite(v) && v >= 0);
+  $("saving").textContent = valid
+    ? ((values[0] * values[1]) / 60).toFixed(1) +
+      " hours per cycle · illustrative estimate"
+    : "Enter a non-negative number for each assumption.";
+}
+
+function handoff(id, action) {
+  const a = by(S.assignments, id);
+  if (!a) return;
+  const request = by(S.requests, a.request);
+  const failed = a.status === "Returned",
+    submitted = action === "submit";
+  let next, controls;
+  if (submitted) {
+    next =
+      "M&E owns the evidence assessment. Contributor reminders have stopped for this assignment.";
+    controls = btn(
+      "Present as reviewer",
+      "presentReview",
+      id,
+      "primary",
+      "evidence",
+    );
+  } else if (failed) {
+    next =
+      name(a.owner) +
+      " owes the revised response. The reviewer’s question stays with this submission.";
+    controls = btn(
+      "Present as contributor",
+      "asContributor",
+      id,
+      "primary",
+      "user",
+    );
+  } else if (request.matter) {
+    next =
+      "The evidence is verified. The board matter stays open for the designated closer.";
+    controls = btn(
+      "Open board matter",
+      "matterDetail",
+      request.matter,
+      "primary",
+      "matter",
+    );
+  } else if (request.indicator) {
+    const measure = by(S.indicators, request.indicator);
+    const hasContract = Object.values(measure.weights).some((w) => w > 0);
+    next = hasContract
+      ? "The verified result is ready for contract moderation."
+      : "The verified departmental result is recorded in the indicator registry.";
+    controls = hasContract
+      ? btn(
+          "Present as evaluator",
+          "presentModeration",
+          measure.id,
+          "primary",
+          "score",
+        )
+      : btn("Open indicator", "indicator", measure.id, "primary", "target");
+  } else {
+    next =
+      request.status === "Closed"
+        ? "Every required contribution is resolved. The feedback request is closed."
+        : request.resolved +
+          " of " +
+          request.required +
+          " contributions are resolved. Remaining assignees still owe their responses.";
+    controls = btn("Open requests", "nav", "requests", "primary", "requests");
+  }
+  const title = submitted
+    ? "Response submitted"
+    : failed
+      ? "Clarification requested"
+      : "Evidence verified";
+  dialog(
+    title,
+    '<div class="handoff-summary"><span class="mark">' +
+      icon(submitted ? "send" : failed ? "message" : "checkcircle") +
+      "</span><div><strong>" +
+      esc(request.title) +
+      '</strong><p class="sub">' +
+      esc(a.id) +
+      " · revision " +
+      a.revisions.length +
+      "</p></div></div><h3>Who acts next?</h3><p>" +
+      esc(next) +
+      '</p><div class="dialogfoot">' +
+      btn("Back to workspace", "dismiss") +
+      controls +
+      "</div>",
+    "Workflow handoff",
+  );
 }
 function newRequest() {
   let owners = ownerOpts()
@@ -1486,6 +1707,38 @@ async function handle(act, arg = "") {
         notify("Presenting as " + name(arg));
       }
       break;
+    case "followup": {
+      const res = await cmd(
+        "follow_up",
+        { id: arg },
+        { message: "Reminder preview ready for the assigned contributor." },
+      );
+      if (res) await handle("message", res.result);
+      break;
+    }
+    case "briefSlide":
+      setBriefSlide(Number(arg));
+      break;
+    case "briefNext":
+      setBriefSlide(modalContext.slide + 1);
+      break;
+    case "briefBack":
+      setBriefSlide(modalContext.slide - 1);
+      break;
+    case "presentReview":
+      if (await asRole("manager")) {
+        go("evidence", "Submitted");
+        assignment(arg);
+      }
+      break;
+    case "presentModeration":
+      if (await asRole("moderator")) {
+        contract = by(S.indicators, arg).weights.CEO > 0 ? "CEO" : "Chair";
+        period = "Q1 2027";
+        go("scorecards");
+        trace(arg);
+      }
+      break;
     case "newRequest":
       if (await asRole("manager")) newRequest();
       break;
@@ -1786,12 +2039,21 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !busy) closeDialog();
+  if (
+    modalContext?.kind === "brief" &&
+    !e.target.closest("input,textarea,select")
+  ) {
+    if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      setBriefSlide(modalContext.slide + (e.key === "ArrowRight" ? 1 : -1));
+    }
+  }
   if (e.key === "Tab" && modalContext) {
     let nodes = [
       ...document.querySelectorAll(
         ".dialog :is(button,input,textarea,select,a[href],summary)",
       ),
-    ].filter((n) => !n.disabled);
+    ].filter((n) => !n.disabled && n.getClientRects().length);
     if (!nodes.length) return;
     if (e.shiftKey && document.activeElement === nodes[0]) {
       e.preventDefault();
@@ -1860,6 +2122,7 @@ document.addEventListener("submit", async (e) => {
     });
   if (!result) return;
   if (act === "submit") sessionStorage.removeItem("draft:" + data.id);
+  if (act === "submit" || act === "review") handoff(data.id, act);
   if (act === "issue") {
     go("requests");
   }

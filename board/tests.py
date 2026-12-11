@@ -80,6 +80,30 @@ class WorkflowTests(TestCase):
             "Closed",
         )
 
+    def test_targeted_followup_and_scheduled_reminder_share_one_intent(self):
+        def follow_up(assignment):
+            return self.run_action("manager", "follow_up", id=assignment)
+
+        with self.assertRaises(RuleError):
+            self.run_action("engineering", "follow_up", id="AS-001")
+        first = follow_up("AS-001")
+        audit_count = len(self.s["audit"])
+        self.assertEqual(follow_up("AS-001"), first)
+        self.assertEqual(len(self.s["audit"]), audit_count)
+        reminders(self.s)
+        second = follow_up("AS-002")
+        messages = sorted(
+            (m["record"], m["id"], m["recipient"]) for m in self.s["messages"]
+            if m["subject"] == "Contribution reminder" and m["record"] in ("AS-001", "AS-002")
+        )
+        self.assertEqual(messages, [
+            ("AS-001", first, "engineering"), ("AS-002", second, "programming"),
+        ])
+        self.run_action("engineering", "submit", id="AS-001", actual=0,
+                        comment="Pilot response", evidence="Pilot register")
+        with self.assertRaises(RuleError):
+            follow_up("AS-001")
+
     def test_closure_and_guest_scope(self):
         with self.assertRaises(RuleError):
             self.run_action("manager", "close", id="BM-014", decision="Closed")

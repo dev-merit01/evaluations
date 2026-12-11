@@ -6,14 +6,14 @@ A mobile-first board demonstration for a broadcaster's Monitoring and Evaluation
 
 Open **Board walkthrough** in the sidebar. The top-right persona selector changes the participant you are presenting. The walkthrough can also take you directly to the next relevant role. Each individual scenario is repeatable using **Reset rehearsal**.
 
-1. Start in **Overview**. Show the overdue requests, submissions awaiting evidence review, published scores with measured coverage, and matters awaiting closure.
+1. Start in **Overview**. Show the overdue requests, submissions awaiting evidence review, published scores with measured coverage, and matters awaiting closure. Select **Follow up** on an overdue assignment to preview its reminder. **View reminder** reopens the same message when the daily scheduler or the manager has already queued it.
 2. Choose **Request update**. Ask Engineering and Programming for an evidence reference against the Studio access programme. Each recipient receives a separate assignment. Respond as Engineering. Its reminders stop while Programming's assignment stays outstanding.
-3. As M&E, open **Evidence review**. Inspect the cited revision. Return it with a specific question or verify it. Re-submissions retain earlier revisions. Use **Notifications** to inspect simulated requests, reminders and escalation. The mail adapter is a preview.
+3. As M&E, open **Evidence review**. Inspect the cited revision. Return it with a specific question or verify it. The confirmation names the next decision owner and opens the relevant role. Re-submissions retain earlier revisions. Use **Notifications** to inspect simulated requests, reminders and escalation. The mail adapter is a preview.
 4. Open fictional board matter **BM-014**. Its evidence is already verified. Present as Executive delegate and record the closure decision. Or register a new resolution, assign it, submit evidence, verify it and close it end to end.
 5. In the walkthrough, **Complete the quarterly return** issues the outstanding Engineering return. Present as the contributor, report 24 studio inspections with a checklist, then as M&E verify the revision.
 6. **Moderate the contract** opens the Q1 CEO calculation trace. Agree the rating with a reason. Other measures were seeded with approved returns or explicit measurement gaps to keep a rehearsal short.
 7. **Publish a board pack** freezes the current scorecard. Approve it as M&E and as the executive delegate. Export the edition as Excel or print to PDF. Revising the moderation requires a new edition; earlier snapshots remain available.
-8. Open **Board briefing** on Overview to display decisions waiting and explore an editable workload scenario. Savings are illustrative. Measure a real baseline before claiming operational impact.
+8. Open **Board briefing** on Overview to present three sections covering outstanding decisions, published scores with measurement gaps, and an editable workload scenario. Use the arrow keys to present or **Print all** for a handout. Savings are illustrative. Measure a real baseline before claiming operational impact.
 
 The seeded reference clock begins 17 March 2027. Early Q1 submissions are intentional for the rehearsal. **Advance pilot one day** changes the synthetic clock and evaluates due reminders. The sample working calendar excludes weekends and has no loaded holiday list.
 
